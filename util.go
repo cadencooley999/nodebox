@@ -131,7 +131,7 @@ func realRoot(root string) string {
 
 // resolvePath turns a client-supplied relative path into an absolute path that
 // is guaranteed to sit inside root. Symlinks are resolved so a link cannot
-// point out of the ark.
+// point out of the vault.
 func resolvePath(root, rel string) (string, error) {
 	rootReal := realRoot(root)
 	rel = strings.TrimSpace(rel)
@@ -149,7 +149,7 @@ func resolvePath(root, rel string) (string, error) {
 		}
 	}
 	if target != rootReal && !strings.HasPrefix(target, rootReal+string(os.PathSeparator)) {
-		return "", errors.New("path escapes the ark")
+		return "", errors.New("path escapes the vault")
 	}
 	return target, nil
 }

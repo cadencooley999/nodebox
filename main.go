@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "ark/2.0-go"
+const version = "nodebox/2.0"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -51,29 +51,32 @@ func main() {
 }
 
 func usage() {
-	fmt.Print(`the ark
+	fmt.Print(`nodebox — a private file vault with expiring share links
 
-  ark serve            run the archive UI        (ARK_ROOT, ARK_BIND, ARK_PORT, ARK_AUTH, ARK_SHARE_BASE)
-  ark share            run the share service     (SHARE_ROOT, SHARE_BIND, SHARE_PORT)
-  ark setup [flags]    create the vault folder and the login
-  ark status           print what this install is configured to do
-  ark version          print the version
+  nodebox serve          run the vault UI     (NODEBOX_ROOT, NODEBOX_BIND,
+                                              NODEBOX_PORT, NODEBOX_AUTH,
+                                              NODEBOX_SHARE_BASE)
+  nodebox share          run share links      (NODEBOX_SHARE_ROOT,
+                                              NODEBOX_SHARE_BIND, NODEBOX_SHARE_PORT)
+  nodebox setup [flags]  create the vault folder and the login
+  nodebox status         print what this install is configured to do
+  nodebox version        print the version
 
 setup flags:
-  -root DIR      where files live          (default ~/Ark)
-  -user NAME     the login name            (default $USER)
-  -auth FILE     auth file                 (default ~/.config/ark/auth)
-  -share-base URL  public base for links   (default https://<hostname>.<tailnet>.ts.net:8443)
+  -root DIR        where files live        (default ~/nodebox)
+  -user NAME       the login name          (default $USER)
+  -auth FILE       auth file               (default ~/.config/nodebox/auth)
+  -share-base URL  public base for links   (default https://<host>.<tailnet>.ts.net:8443)
 `)
 }
 
 func runServe() {
-	root := env("ARK_ROOT", "")
+	root := env("NODEBOX_ROOT", "")
 	if root == "" {
-		fmt.Fprintln(os.Stderr, "FATAL: ARK_ROOT is not set (run: ark setup)")
+		fmt.Fprintln(os.Stderr, "FATAL: NODEBOX_ROOT is not set (run: nodebox setup)")
 		os.Exit(1)
 	}
-	authPath := env("ARK_AUTH", defaultAuthPath())
+	authPath := env("NODEBOX_AUTH", defaultAuthPath())
 	auth, err := loadAuth(authPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "FATAL: cannot read auth file %s: %v\n", authPath, err)
@@ -87,21 +90,21 @@ func runServe() {
 	app := &arkApp{
 		root:      root,
 		shares:    filepath.Join(root, ".shares"),
-		shareBase: strings.TrimRight(env("ARK_SHARE_BASE", ""), "/"),
+		shareBase: strings.TrimRight(env("NODEBOX_SHARE_BASE", ""), "/"),
 		auth:      auth,
 		th:        newThrottle(),
 		version:   version,
 	}
-	addr := fmt.Sprintf("%s:%s", env("ARK_BIND", "127.0.0.1"), env("ARK_PORT", "8099"))
+	addr := fmt.Sprintf("%s:%s", env("NODEBOX_BIND", "127.0.0.1"), env("NODEBOX_PORT", "8099"))
 	log.Printf("%s listening on %s serving %s", version, addr, root)
 	srv := &http.Server{Addr: addr, Handler: app, ReadHeaderTimeout: 15 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
 
 func runShare() {
-	root := env("SHARE_ROOT", "")
+	root := env("NODEBOX_SHARE_ROOT", "")
 	if root == "" {
-		fmt.Fprintln(os.Stderr, "FATAL: SHARE_ROOT is not set")
+		fmt.Fprintln(os.Stderr, "FATAL: NODEBOX_SHARE_ROOT is not set")
 		os.Exit(1)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -110,7 +113,7 @@ func runShare() {
 	}
 	s := &shareServer{root: root, th: newThrottle()}
 	go s.sweep()
-	addr := fmt.Sprintf("%s:%s", env("SHARE_BIND", "127.0.0.1"), env("SHARE_PORT", "8443"))
+	addr := fmt.Sprintf("%s:%s", env("NODEBOX_SHARE_BIND", "127.0.0.1"), env("NODEBOX_SHARE_PORT", "8443"))
 	log.Printf("%s share service listening on %s serving %s", version, addr, root)
 	srv := &http.Server{Addr: addr, Handler: s, ReadHeaderTimeout: 15 * time.Second}
 	log.Fatal(srv.ListenAndServe())
@@ -118,18 +121,18 @@ func runShare() {
 
 func defaultAuthPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "ark", "auth")
+	return filepath.Join(home, ".config", "nodebox", "auth")
 }
 
 func defaultRoot() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Ark")
+	return filepath.Join(home, "nodebox")
 }
 
 func runSetup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	root := fs.String("root", defaultRoot(), "where the files live")
-	user := fs.String("user", env("USER", "ark"), "login name")
+	user := fs.String("user", env("USER", "nodebox"), "login name")
 	authPath := fs.String("auth", defaultAuthPath(), "auth file")
 	base := fs.String("share-base", "", "public base URL for share links")
 	fs.Parse(args)
@@ -174,19 +177,19 @@ func runSetup(args []string) {
 	if *base != "" {
 		fmt.Printf("links:  %s/s/<token>\n", strings.TrimRight(*base, "/"))
 	} else {
-		fmt.Println("links:  not configured yet (set ARK_SHARE_BASE)")
+		fmt.Println("links:  not configured yet (set NODEBOX_SHARE_BASE)")
 	}
 	fmt.Println("\nthe UI will be at http://127.0.0.1:8099 once both services are running")
 }
 
 func runStatus() {
-	root := env("ARK_ROOT", "")
+	root := env("NODEBOX_ROOT", "")
 	fmt.Printf("version     %s\n", version)
 	fmt.Printf("root        %s\n", root)
-	fmt.Printf("auth        %s\n", env("ARK_AUTH", defaultAuthPath()))
-	fmt.Printf("ui bind     %s:%s\n", env("ARK_BIND", "127.0.0.1"), env("ARK_PORT", "8099"))
-	fmt.Printf("share bind  %s:%s\n", env("SHARE_BIND", "127.0.0.1"), env("SHARE_PORT", "8443"))
-	fmt.Printf("share base  %s\n", env("ARK_SHARE_BASE", "(unset)"))
+	fmt.Printf("auth        %s\n", env("NODEBOX_AUTH", defaultAuthPath()))
+	fmt.Printf("ui bind     %s:%s\n", env("NODEBOX_BIND", "127.0.0.1"), env("NODEBOX_PORT", "8099"))
+	fmt.Printf("share bind  %s:%s\n", env("NODEBOX_SHARE_BIND", "127.0.0.1"), env("NODEBOX_SHARE_PORT", "8443"))
+	fmt.Printf("share base  %s\n", env("NODEBOX_SHARE_BASE", "(unset)"))
 	if root != "" {
 		if st, err := os.Stat(root); err == nil && st.IsDir() {
 			items, _ := os.ReadDir(root)

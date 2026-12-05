@@ -133,7 +133,7 @@ func (a *arkApp) authed(w http.ResponseWriter, r *http.Request) bool {
 	user, pass, ok := r.BasicAuth()
 	if !ok {
 		writeText(w, 401, "authentication required",
-			map[string]string{"WWW-Authenticate": `Basic realm="the ark"`})
+			map[string]string{"WWW-Authenticate": `Basic realm="nodebox"`})
 		return false
 	}
 	if a.auth.check(user, pass) {
@@ -141,7 +141,7 @@ func (a *arkApp) authed(w http.ResponseWriter, r *http.Request) bool {
 	}
 	a.th.fail(ip)
 	writeText(w, 401, "authentication required",
-		map[string]string{"WWW-Authenticate": `Basic realm="the ark"`})
+		map[string]string{"WWW-Authenticate": `Basic realm="nodebox"`})
 	return false
 }
 
@@ -479,7 +479,7 @@ func (a *arkApp) delete(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if target == realRoot(a.root) {
-		return errors.New("refusing to delete the ark root")
+		return errors.New("refusing to delete the vault root")
 	}
 	li, err := os.Lstat(target)
 	if err != nil {
