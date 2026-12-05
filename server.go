@@ -185,9 +185,7 @@ func (a *arkApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/unshare":
 		err = a.unshare(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/sql":
-		writeJSON(w, 200, map[string]any{"kind": "error",
-			"error": "the sqlite console is not in this build"})
-		return
+		err = a.sql(w, r)
 	default:
 		writeText(w, 404, "not found", nil)
 		return

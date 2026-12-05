@@ -230,7 +230,9 @@ EOF
   for l in vault ui share; do launchctl load "$LA/net.nodebox.$l.plist"; done
   sleep 1
   say "done"
-  echo "  open: http://127.0.0.1:8099"
+  echo "  Copy this into your browser:  http://127.0.0.1:8099"
+  echo "  Username: ${USER:-nodebox}   <- that's you, it's your computer account name"
+  echo "  Password: the one you just typed"
   [ -n "$SHARE_BASE" ] && echo "  share: tailscale funnel --bg 8443  →  $SHARE_BASE/s/…"
   echo "  vault: $VAULT"
   case "$UNLOCK_MODE" in
@@ -242,6 +244,10 @@ EOF
   echo "  awake: keep the Mac awake while sharing (System Settings → Battery)"
 else
   say "done"
+  echo "  Copy this into your browser:  http://127.0.0.1:8099"
+  echo "  Username: ${USER:-nodebox}   <- that's you, it's your computer account name"
+  echo "  Password: the one you just typed"
+  echo
   echo "  run:  $APP_DIR/nodebox serve"
   echo "  and:  $APP_DIR/nodebox share"
   echo "  env:  . $CONF_DIR/env"

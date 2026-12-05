@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "nodebox/2.0"
+const version = "nodebox/2.1"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -26,11 +26,13 @@ func env(k, def string) string {
 
 func main() {
 	log.SetFlags(0)
-	cmd := "serve"
+	cmd := ""
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
 	switch cmd {
+	case "":
+		runWelcome()
 	case "serve":
 		runServe()
 	case "share":
@@ -48,6 +50,30 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+func runWelcome() {
+	port := env("NODEBOX_PORT", "8099")
+	user := ""
+	if a, err := loadAuth(env("NODEBOX_AUTH", defaultAuthPath())); err == nil {
+		user = a.user
+	}
+	fmt.Println("nodebox — your private vault")
+	fmt.Println()
+	if user != "" {
+		fmt.Println("  Open this in your browser (copy the whole line):")
+		fmt.Println()
+		fmt.Println("      http://127.0.0.1:" + port)
+		fmt.Println()
+		fmt.Printf("  Username:  %s  (your computer account name)\n", user)
+		fmt.Println("  Password:  the one you chose when you set it up")
+	} else {
+		fmt.Println("  Not set up yet. Run:  nodebox setup")
+	}
+	fmt.Println()
+	fmt.Println("  Already installed and just checking?  nodebox status")
+	fmt.Println("  Starting it by hand?                  nodebox serve")
+	fmt.Println("  Want the full list?                   nodebox help")
 }
 
 func usage() {
@@ -95,8 +121,14 @@ func runServe() {
 		th:        newThrottle(),
 		version:   version,
 	}
-	addr := fmt.Sprintf("%s:%s", env("NODEBOX_BIND", "127.0.0.1"), env("NODEBOX_PORT", "8099"))
-	log.Printf("%s listening on %s serving %s", version, addr, root)
+	bind := env("NODEBOX_BIND", "127.0.0.1")
+	port := env("NODEBOX_PORT", "8099")
+	addr := fmt.Sprintf("%s:%s", bind, port)
+	log.Printf("nodebox is running")
+	log.Printf("  open this in your browser:  http://127.0.0.1:%s", port)
+	log.Printf("  username: %s", auth.user)
+	log.Printf("  password: the one you chose when you set it up")
+	log.Printf("  files: %s", root)
 	srv := &http.Server{Addr: addr, Handler: app, ReadHeaderTimeout: 15 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -173,17 +205,38 @@ func runSetup(args []string) {
 	if _, err := os.Stat(filepath.Join(*root, ".shares")); os.IsNotExist(err) {
 		os.MkdirAll(filepath.Join(*root, ".shares"), 0o700)
 	}
-	fmt.Printf("\nvault:  %s\nauth:   %s\nuser:   %s\n", *root, *authPath, *user)
+	fmt.Println()
+	fmt.Println("  ------------------------------------------------------------")
+	fmt.Println("  Open this in your browser (copy the whole line):")
+	fmt.Println()
+	fmt.Println("      http://127.0.0.1:8099")
+	fmt.Println()
+	fmt.Printf("  Username:  %s\n", *user)
+	fmt.Println("             <- that's you; it is just your computer account name")
+	fmt.Printf("  Password:  the one you just typed\n")
+	fmt.Println("  ------------------------------------------------------------")
+	fmt.Println()
+	fmt.Printf("  Your files live in:  %s\n", *root)
 	if *base != "" {
-		fmt.Printf("links:  %s/s/<token>\n", strings.TrimRight(*base, "/"))
+		fmt.Printf("  Share links look like:  %s/s/<token>\n", strings.TrimRight(*base, "/"))
 	} else {
-		fmt.Println("links:  not configured yet (set NODEBOX_SHARE_BASE)")
+		fmt.Println("  Share links: not set up yet (needs NODEBOX_SHARE_BASE)")
 	}
-	fmt.Println("\nthe UI will be at http://127.0.0.1:8099 once both services are running")
 }
 
 func runStatus() {
 	root := env("NODEBOX_ROOT", "")
+	port := env("NODEBOX_PORT", "8099")
+	user := ""
+	if a, err := loadAuth(env("NODEBOX_AUTH", defaultAuthPath())); err == nil {
+		user = a.user
+	}
+	fmt.Println("Open this in your browser:  http://127.0.0.1:" + port)
+	if user != "" {
+		fmt.Printf("Username:                   %s  (your computer account name)\n", user)
+	}
+	fmt.Println("Password:                   the one you chose when you set it up")
+	fmt.Println()
 	fmt.Printf("version     %s\n", version)
 	fmt.Printf("root        %s\n", root)
 	fmt.Printf("auth        %s\n", env("NODEBOX_AUTH", defaultAuthPath()))
