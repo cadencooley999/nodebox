@@ -1,0 +1,321 @@
+<html><head><meta charset="utf-8"><title>the ark</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ :root { color-scheme: dark; }
+ body { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        background:#111; color:#ddd; margin:0;
+        height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+ header { padding:10px 14px; background:#1a1a1a; border-bottom:1px solid #333;
+          display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+ header b { color:#8fd; }
+ button, input[type=submit] { background:#222; color:#ddd; border:1px solid #444;
+        padding:4px 10px; border-radius:4px; cursor:pointer; font:inherit; }
+ button:hover { background:#2c2c2c; }
+ #crumbs { color:#8fd; }
+ #main { padding:14px; flex:1 1 auto; min-height:0; overflow:auto; }
+ table { border-collapse:collapse; width:100%; }
+ td, th { text-align:left; padding:3px 8px; border-bottom:1px solid #222; }
+ tr:hover td { background:#181818; }
+ a { color:#9cf; text-decoration:none; }
+ a:hover { text-decoration:underline; }
+ .muted { color:#777; }
+ /* editor + query console fill whatever the window gives them */
+ .pane { display:flex; flex-direction:column; height:100%; min-height:0; gap:8px; }
+ .pane .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+              flex:0 0 auto; }
+ .pane .path { color:#777; overflow:hidden; text-overflow:ellipsis;
+               white-space:nowrap; min-width:0; max-width:60%; }
+ .pane .grow { margin-left:auto; display:flex; gap:8px; }
+ textarea { flex:1 1 auto; min-height:0; width:100%; box-sizing:border-box;
+            background:#0c0c0c; color:#ddd; border:1px solid #333;
+            padding:10px; font:inherit; resize:none; }
+ .scroller { flex:1 1 auto; min-height:0; overflow:auto; }
+ #q { flex:0 0 auto; height:8em; resize:vertical; }
+ .ok { color:#8d8; } .err { color:#e88; }
+ .warn { color:#ecc06a; padding:6px 0; font-size:.92em; }
+ .form { max-width:520px; display:flex; flex-direction:column; gap:12px; padding:6px 0; }
+ .form label { display:flex; justify-content:space-between; align-items:center; gap:12px;
+               color:#999; }
+ .form input { width:120px; background:#0c0c0c; color:#eee; border:1px solid #333;
+               border-radius:5px; padding:6px 8px; font:inherit; }
+ .form input#s-code { width:200px; }
+ .linkline { word-break:break-all; color:#9cf; background:#0c0c0c; border:1px solid #2a2a2a;
+             border-radius:5px; padding:8px; font-size:.95em; }
+ #msg { padding:6px 14px; min-height:1.2em; flex:0 0 auto; }
+</style></head><body>
+<header>
+  <b>the ark</b>
+  <span id="crumbs">/</span>
+  <button onclick="up()">up</button>
+  <button onclick="newfile()">new file</button>
+  <button onclick="mkdir()">new folder</button>
+  <button onclick="shares()">shares</button>
+  <label style="display:inline-block">
+    <input type="file" id="up-file" style="display:none" onchange="upload(this)">
+    <button onclick="document.getElementById('up-file').click()">upload file</button>
+  </label>
+  <button onclick="load()">refresh</button>
+</header>
+<div id="msg"></div>
+<div id="main"></div>
+<script>
+let cwd = "";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const size = n => n < 1024 ? n + ' B'
+  : n < 1048576 ? (n/1024).toFixed(1) + ' KB' : (n/1048576).toFixed(1) + ' MB';
+const when = t => new Date(t*1000).toLocaleString();
+
+function say(text, cls) {
+  $('#msg').innerHTML = text ? `<span class="${cls||''}">${esc(text)}</span>` : '';
+}
+
+async function api(url, opts) {
+  const r = await fetch(url, Object.assign({credentials:'same-origin'}, opts));
+  if (!r.ok) throw new Error(await r.text() || r.status);
+  return r.headers.get('content-type').includes('json') ? r.json() : r.text();
+}
+
+async function load() {
+  let data;
+  try {
+    data = await api('/api/list?path=' + encodeURIComponent(cwd));
+  } catch (e) {
+    say(e.message || String(e), 'err');
+    return false;
+  }
+  $('#crumbs').textContent = '/' + data.path.replace(/^\.$/, '');
+  let html = '<table><tr><th>name</th><th>size</th><th>modified</th><th></th></tr>';
+  if (data.entries.length === 0) html += '<tr><td colspan=4 class="muted">empty</td></tr>';
+  for (const e of data.entries) {
+    const p = (data.path === '.' ? '' : data.path + '/') + e.name;
+    const q = encodeURIComponent(p);
+    const act = e.dir
+      ? `<a href="#" onclick="cd('${esc(q)}');return false">open</a>
+         <a href="#" onclick="share('${esc(q)}',true);return false">share</a>
+         <a href="#" onclick="del('${esc(q)}',true);return false">delete</a>`
+      : `<a href="/api/file?path=${q}">download</a>
+         ${e.editable ? `<a href="#" onclick="edit('${esc(q)}');return false">edit</a>` : ''}
+         <a href="#" onclick="share('${esc(q)}');return false">share</a>
+         ${e.sql ? `<a href="#" onclick="sql('${esc(q)}');return false">sql</a>` : ''}
+         <a href="#" onclick="del('${esc(q)}');return false">delete</a>`;
+    const name = e.dir
+      ? `<a href="#" onclick="cd('${esc(q)}');return false">${esc(e.name)}/</a>`
+      : esc(e.name);
+    html += `<tr><td>${name}</td><td class="muted">${e.dir?'':size(e.size)}</td>
+             <td class="muted">${when(e.mtime)}</td><td>${act}</td></tr>`;
+  }
+  $('#main').innerHTML = html + '</table>';
+  return true;
+}
+
+async function cd(q) {
+  const prev = cwd;
+  cwd = decodeURIComponent(q);
+  if (await load()) say('');
+  else cwd = prev;          // stay put rather than stranding the user
+}
+async function up() {
+  if (!cwd) return;
+  const prev = cwd;
+  cwd = cwd.split('/').slice(0, -1).join('/');
+  if (await load()) say('');
+  else cwd = prev;
+}
+
+async function mkdir() {
+  const name = prompt('folder name');
+  if (!name) return;
+  try {
+    await api('/api/mkdir', {method:'POST', body: JSON.stringify({path:cwd, name})});
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  say('created ' + name + '/', 'ok');
+  load();
+}
+
+async function newfile() {
+  let name = prompt('new file name (e.g. notes.txt)');
+  if (!name) return;
+  name = name.trim();
+  if (!name) return;
+  let d;
+  try {
+    d = await api('/api/new', {method:'POST', body: JSON.stringify({path:cwd, name})});
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  say('created ' + d.path, 'ok');
+  edit(encodeURIComponent(d.path));   // drop straight into the editor
+}
+
+async function del(q, isDir) {
+  const p = decodeURIComponent(q);
+  const ask = isDir
+    ? 'Delete the folder ' + p + ' AND EVERYTHING INSIDE IT?\n\nThis cannot be undone.'
+    : 'delete ' + p + ' ?';
+  if (!confirm(ask)) return;
+  try {
+    const d = await api('/api/delete', {method:'POST',
+      body: JSON.stringify({path:p, recursive: !!isDir})});
+    if (d.kind === 'directory') say('removed ' + p + ' (' + d.removed + ' items)', 'ok');
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  load();
+}
+
+async function upload(input) {
+  const f = input.files[0];
+  if (!f) return;
+  const url = '/api/upload?path=' + encodeURIComponent(cwd) +
+              '&name=' + encodeURIComponent(f.name);
+  try {
+    const r = await fetch(url, {method:'POST', body: f});
+    if (!r.ok) throw new Error(await r.text() || r.status);
+  } catch (e) { say(e.message || String(e), 'err'); input.value = ''; return; }
+  input.value = '';
+  say('uploaded ' + f.name, 'ok');
+  load();
+}
+
+async function edit(q) {
+  const p = decodeURIComponent(q);
+  let d;
+  try {
+    d = await api('/api/text?path=' + encodeURIComponent(p));
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  if (d.binary) { say('binary file - download it instead', 'err'); return; }
+  $('#main').innerHTML =
+    `<div class="pane">
+       <div class="bar"><span class="path">${esc(d.path)}</span>
+         <span class="grow">
+           <button onclick="save('${esc(q)}')">save</button>
+           <button onclick="load()">cancel</button></span></div>
+       <textarea id="ed" spellcheck="true"></textarea>
+     </div>`;
+  $('#ed').value = d.content;
+}
+
+async function save(q) {
+  const p = decodeURIComponent(q);
+  try {
+    await api('/api/save', {method:'POST',
+      body: JSON.stringify({path:p, content: $('#ed').value})});
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  say('saved', 'ok');
+  load();
+}
+
+function share(q, isDir) {
+  const p = decodeURIComponent(q);
+  const what = isDir ? 'folder (browsable, read-only)' : 'file';
+  $('#main').innerHTML =
+    `<div class="pane">
+       <div class="bar"><span class="path">share ${esc(p)}</span>
+         <span class="grow"><button onclick="load()">cancel</button></span></div>
+       <div class="scroller">
+         <div class="form">
+           <div class="muted">sharing ${esc(what)}</div>
+           <label>link lifetime, minutes <input id="s-min" type="number" min="1" max="1440" value="60"></label>
+           <label>views allowed <input id="s-views" type="number" min="1" max="100" value="3"></label>
+           <label>passcode <input id="s-code" type="text" autocomplete="off" placeholder="4+ characters"></label>
+           <div><button onclick="makeshare('${esc(q)}',${isDir ? 'true' : 'false'})">create link</button></div>
+           <div id="s-out"></div>
+         </div>
+       </div>
+     </div>`;
+}
+
+async function makeshare(q, isDir) {
+  const p = decodeURIComponent(q);
+  const body = {path: p, folder: !!isDir, minutes: Number($('#s-min').value),
+                max_views: Number($('#s-views').value),
+                passcode: $('#s-code').value};
+  const out = $('#s-out');
+  if (isDir) out.innerHTML = '<div class="muted">copying the folder into the share area, this can take a moment…</div>';
+  let d;
+  try {
+    d = await api('/api/share', {method:'POST', body: JSON.stringify(body)});
+  } catch (e) { out.innerHTML = `<div class="err">${esc(e.message || String(e))}</div>`; return; }
+  const mins = Math.max(0, Math.round((d.expires - Date.now() / 1000) / 60));
+  out.innerHTML =
+    `<div class="ok">link created — send the link and the passcode separately:</div>
+     <p class="linkline">${esc(d.url)}</p>
+     <div class="muted">${d.kind === 'folder' ? esc(d.entries + ' file(s), browsable') + ' · ' : ''}expires in ${mins} min · ${d.max_views} view(s)</div>`;
+  if (!d.url.startsWith('http')) {
+    out.innerHTML += '<div class="warn">No public base URL configured, so this is a path, not a full link.</div>';
+  }
+}
+
+async function shares() {
+  let d;
+  try { d = await api('/api/shares'); } catch (e) { say(e.message || String(e), 'err'); return; }
+  let rows = '<tr><td colspan="4" class="muted">no active links</td></tr>';
+  if (d.shares.length) {
+    rows = '';
+    for (const s of d.shares) {
+      const left = Math.max(0, Math.round((s.expires - Date.now() / 1000) / 60));
+      const state = s.locked ? 'used up' : (s.views + '/' + s.max_views + ' views');
+      const label = (s.kind === 'folder' ? 'folder · ' : '') + s.file;
+      rows += `<tr><td>${esc(label)}</td><td class="linkline">${esc(s.url)}</td>
+        <td class="muted">${state} · ${left} min left</td>
+        <td><a href="#" onclick="unshare('${esc(s.token)}');return false">revoke</a></td></tr>`;
+    }
+  }
+  $('#main').innerHTML =
+    `<div class="pane">
+       <div class="bar"><span class="path">active share links</span>
+         <span class="grow"><button onclick="load()">back</button></span></div>
+       <div class="scroller">
+         ${d.configured ? '' : '<div class="warn">ARK_SHARE_BASE is not set, so links show as paths only.</div>'}
+         <table><tr><th>file</th><th>link</th><th>status</th><th></th></tr>${rows}</table>
+       </div>
+     </div>`;
+}
+
+async function unshare(token) {
+  if (!confirm('revoke this link now? the shared copy is deleted.')) return;
+  try {
+    await api('/api/unshare', {method:'POST', body: JSON.stringify({token})});
+  } catch (e) { say(e.message || String(e), 'err'); return; }
+  shares();
+}
+
+async function sql(q) {
+  const p = decodeURIComponent(q);
+  $('#main').innerHTML =
+    `<div class="pane">
+       <div class="bar"><span class="path">${esc(p)}</span>
+         <span class="grow">
+           <button onclick="runq('${esc(q)}','select name from sqlite_master where type=\\'table\\' order by name')">tables</button>
+           <button onclick="runq('${esc(q)}')">run</button>
+           <button onclick="load()">back</button></span></div>
+       <textarea id="q" placeholder="select * from ..."></textarea>
+       <div class="scroller" id="res"></div>
+     </div>`;
+}
+
+async function runq(q, forced) {
+  const p = decodeURIComponent(q);
+  const query = forced || $('#q').value;
+  if (!query.trim()) return;
+  let d;
+  try {
+    d = await api('/api/sql', {method:'POST',
+      body: JSON.stringify({path:p, query})});
+  } catch (e) { $('#res').innerHTML = `<span class="err">${esc(e.message || String(e))}</span>`; return; }
+  const res = $('#res');
+  if (d.kind === 'error') { res.innerHTML = `<span class="err">${esc(d.error)}</span>`; return; }
+  if (d.kind === 'write') {
+    res.innerHTML = `<span class="ok">ok, ${d.changed} row(s) changed in total</span>`;
+    return;
+  }
+  let html = '<table><tr>' + d.columns.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>';
+  for (const r of d.rows)
+    html += '<tr>' + r.map(v => `<td>${v === null ? '<span class=muted>null</span>' : esc(v)}</td>`).join('') + '</tr>';
+  html += '</table>';
+  if (d.truncated) html += '<div class="muted">showing first 500 rows</div>';
+  if (d.rows.length === 0) html = '<div class="muted">no rows</div>';
+  res.innerHTML = html;
+}
+
+load().catch(e => say(e.message, 'err'));
+</script></body></html>
