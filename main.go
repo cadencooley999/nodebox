@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "nodebox/2.3"
+const version = "nodebox/2.4"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -50,6 +50,8 @@ func main() {
 		usage()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", cmd)
+		fmt.Fprintf(os.Stderr, "this is %s - if you expected a command that is not listed\n", version)
+		fmt.Fprintf(os.Stderr, "below, this build is older than the one that has it.\n")
 		usage()
 		os.Exit(2)
 	}
@@ -78,6 +80,8 @@ func runWelcome() {
 	fmt.Println("  Starting it by hand?                  nodebox serve")
 	fmt.Println("  Taking it all out again?              nodebox uninstall")
 	fmt.Println("  Want the full list?                   nodebox help")
+	fmt.Println()
+	fmt.Printf("  (%s)\n", version)
 }
 
 func usage() {

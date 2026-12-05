@@ -59,6 +59,29 @@ mv "$TMP/nodebox" "$APP_DIR/nodebox"
 ln -sf "$APP_DIR/nodebox" "$BIN_DIR/nodebox"
 say "installed $APP_DIR/nodebox"
 
+# --------------------------------------------------- make `nodebox` a command
+# ~/.local/bin is not on the default macOS PATH, so a fresh install would leave
+# people typing "nodebox" and getting "command not found". Guarded, so running
+# the installer twice adds nothing twice.
+PATH_LINE='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+add_path() {
+  f="$1"
+  if [ -f "$f" ] && grep -q 'nodebox: put ~/.local/bin on PATH' "$f" 2>/dev/null; then
+    return 0
+  fi
+  {
+    printf '\n# nodebox: put ~/.local/bin on PATH so the `nodebox` command works\n'
+    printf '%s\n' "$PATH_LINE"
+  } >> "$f"
+  PATH_TOUCHED="$f"
+}
+PATH_TOUCHED=""
+case "${SHELL##*/}" in
+  zsh)  add_path "$HOME/.zshrc" ;;
+  bash) add_path "$HOME/.bash_profile"; add_path "$HOME/.bashrc" ;;
+  *)    add_path "$HOME/.profile" ;;
+esac
+
 # ------------------------------------------------------------------ the vault
 VAULT_DIR="$HOME/Library/Application Support/NodeBox"
 MOUNT="$VAULT_DIR/mnt"
@@ -233,6 +256,7 @@ EOF
   for l in vault ui share; do launchctl load "$LA/net.nodebox.$l.plist"; done
   sleep 1
   say "done"
+  echo "  Open a new Terminal window and type:  nodebox   (that prints the link)"
   echo "  Copy this into your browser:  http://127.0.0.1:8099"
   echo "  Username: ${USER:-nodebox}   <- that's you, it's your computer account name"
   echo "  Password: the one you just typed"
@@ -247,6 +271,7 @@ EOF
   echo "  awake: keep the Mac awake while sharing (System Settings → Battery)"
 else
   say "done"
+  echo "  Open a new Terminal window and type:  nodebox   (that prints the link)"
   echo "  Copy this into your browser:  http://127.0.0.1:8099"
   echo "  Username: ${USER:-nodebox}   <- that's you, it's your computer account name"
   echo "  Password: the one you just typed"
