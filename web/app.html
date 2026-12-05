@@ -261,19 +261,27 @@ async function checkFunnel() {
     return;
   }
   box.className = 'warn';
+  const hasSudo = !!d.sudo_command;
+  const cmdBlock = d.command
+    ? `<p class="linkline"><code id="s-cmd">${esc(d.command)}</code></p>` +
+      (hasSudo
+        ? `<div class="muted">if that says "access denied", run this instead:</div>` +
+          `<p class="linkline"><code id="s-cmd2">${esc(d.sudo_command)}</code></p>`
+        : '') +
+      `<button onclick="copycmd('s-cmd')">copy</button> ` +
+      (hasSudo ? `<button onclick="copycmd('s-cmd2')">copy with sudo</button> ` : '')
+    : '';
   box.innerHTML =
-    `<b>${esc(d.headline)}</b><br>${esc(d.hint)}` +
-    `<p class="linkline" id="s-cmd">${esc(d.command)}</p>` +
-    `<button onclick="copycmd()">copy</button> ` +
-    `<a href="#" onclick="checkFunnel();return false">check again</a>` +
+    `<b>${esc(d.headline)}</b><br>${esc(d.hint)}` + cmdBlock +
+    `<div style="margin-top:6px"><a href="#" onclick="checkFunnel();return false">check again</a></div>` +
     (d.detail ? `<div class="muted" style="margin-top:6px">${esc(d.detail)}</div>` : '') +
     `<div class="muted" style="margin-top:6px">` +
       `<a href="#" onclick="funnelAnyway();return false">create the link anyway</a>` +
       ` — only if you already reach this Mac through some other tunnel.</div>`;
 }
 
-function copycmd() {
-  const el = $('#s-cmd');
+function copycmd(id) {
+  const el = $('#' + id);
   if (!el) return;
   const text = el.textContent;
   const done = () => { el.textContent = 'copied — now run it in Terminal'; setTimeout(() => { el.textContent = text; }, 1600); };

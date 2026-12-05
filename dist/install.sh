@@ -187,7 +187,9 @@ if command -v tailscale >/dev/null 2>&1; then
   HOST=$(tailscale status --json 2>/dev/null |
     sed -n 's/.*"DNSName"[ ]*:[ ]*"\([^"]*\)".*/\1/p' | head -1 | sed 's/\.$//')
   if [ -n "$HOST" ]; then
-    SHARE_BASE="https://$HOST:8443"
+    # No port: 443 is the funnel default, so `tailscale funnel --bg 8443`
+    # publishes this app exactly where these links point.
+    SHARE_BASE="https://$HOST"
     say "tailscale found: $SHARE_BASE"
     echo "  turn the tunnel on with:  tailscale funnel --bg 8443"
   fi

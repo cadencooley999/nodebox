@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "nodebox/2.4"
+const version = "nodebox/2.5"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
