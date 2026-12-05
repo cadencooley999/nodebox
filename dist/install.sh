@@ -8,11 +8,20 @@
 #   NODEBOX_SIZE       vault ceiling on macOS (default 40g)
 #   NODEBOX_UNLOCK     ask | keychain | manual  (default ask)
 set -eu
+[ "${NODEBOX_DEBUG:-}" = 1 ] && set -x
 
-# When piped, stdin is the script itself. Put the terminal back so prompts work.
-if [ ! -t 0 ]; then
-  if (exec </dev/tty) 2>/dev/null; then exec </dev/tty; fi
-fi
+# When piped, stdin is the script itself. Prompt through /dev/tty explicitly so
+# the shell keeps reading the script from stdin.
+TTY=/dev/tty
+if ! (:) <"$TTY" 2>/dev/null; then TTY=/dev/stdin; fi
+ask() { printf '%s' "$1"; IFS= read -r "$2" <"$TTY"; }
+ask_secret() {
+  printf '%s' "$1"
+  stty -echo <"$TTY" 2>/dev/null || true
+  IFS= read -r "$2" <"$TTY"
+  stty echo <"$TTY" 2>/dev/null || true
+  printf '\n'
+}
 
 BASE="${NODEBOX_DIST_BASE:-__BASE__}"
 OS=$(uname -s)
@@ -54,19 +63,36 @@ VAULT="$VAULT_DIR/nodebox.sparsebundle"
 MOUNTED() { mount | grep -Fq "on $MOUNT "; }
 
 if [ "$OS" = "Darwin" ]; then
+  SIZE="${NODEBOX_SIZE:-40g}"
+  VAULT_PW=""
   if [ ! -d "$VAULT" ]; then
     say "creating an encrypted vault"
     mkdir -p "$VAULT_DIR"
-    SIZE="${NODEBOX_SIZE:-40g}"
     echo "  Choose a passphrase for the vault. It is the only key to these files;"
-    echo "  Apple cannot recover it, and neither can I. Two prompts follow."
-    diskutil image create blank --fs APFS --type SPARSEBUNDLE --encrypt \
-      --size "$SIZE" --volumeName NodeBox --nobrowse "$VAULT"
+    echo "  Apple cannot recover it, and neither can I."
+    ask_secret '  vault passphrase: ' pw1
+    ask_secret '  again: ' pw2
+    if [ "$pw1" != "$pw2" ]; then echo "  those did not match" >&2; exit 1; fi
+    if [ ${#pw1} -lt 8 ]; then echo "  use at least 8 characters" >&2; exit 1; fi
+    if ! printf '%s\n' "$pw1" | hdiutil create -size "$SIZE" -fs APFS \
+         -type SPARSEBUNDLE -encryption AES-256 -stdinpass -volname NodeBox \
+         "$VAULT" >/dev/null 2>&1; then
+      rm -rf "$VAULT"
+      hdiutil create -size "$SIZE" -fs APFS -type SPARSEBUNDLE -encryption AES-256 \
+        -volname NodeBox "$VAULT" <"$TTY"
+    fi
+    VAULT_PW="$pw1"
+    unset pw1 pw2
   fi
   mkdir -p "$MOUNT"
   if ! MOUNTED; then
     say "unlocking the vault"
-    diskutil image attach --nobrowse --mountPoint "$MOUNT" "$VAULT" >/dev/null
+    if [ -n "$VAULT_PW" ]; then
+      printf '%s\n' "$VAULT_PW" |
+        hdiutil attach -stdinpass -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null
+    else
+      hdiutil attach -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null <"$TTY"
+    fi
   fi
   ROOT="$MOUNT"
 
@@ -91,7 +117,7 @@ mkdir -p "$MOUNT"
 
 if [ "$MODE" = keychain ]; then
   security find-generic-password -s nodebox-vault -w 2>/dev/null |
-    diskutil image attach --stdinpassphrase --nobrowse --mountPoint "$MOUNT" "$VAULT" >/dev/null
+    hdiutil attach -stdinpass -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null
   exit $?
 fi
 
@@ -104,15 +130,14 @@ else
     -e 'text returned of result' 2>/dev/null) || exit 1
 fi
 [ -n "$vp" ] || exit 1
-printf '%s' "$vp" |
-  diskutil image attach --stdinpassphrase --nobrowse --mountPoint "$MOUNT" "$VAULT" >/dev/null
+printf '%s\n' "$vp" |
+  hdiutil attach -stdinpass -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null
 EOS
   chmod 755 "$APP_DIR/unlock.sh"
 
   if [ "$UNLOCK_MODE" = keychain ] && ! security find-generic-password -s nodebox-vault -w >/dev/null 2>&1; then
-    printf '  vault passphrase to store: '
-    stty -echo; read -r vp; stty echo; echo
-    security add-generic-password -s nodebox-vault -a "$USER" -w "$vp" -U \
+    [ -n "$VAULT_PW" ] || ask_secret '  vault passphrase to store: ' VAULT_PW
+    security add-generic-password -s nodebox-vault -a "$USER" -w "$VAULT_PW" -U \
       -T "$APP_DIR/nodebox" >/dev/null
   fi
 else
@@ -125,7 +150,7 @@ fi
 # ------------------------------------------------------------------ the login
 if [ ! -f "$CONF_DIR/auth" ]; then
   say "setting up the login"
-  "$APP_DIR/nodebox" setup -root "$ROOT" -auth "$CONF_DIR/auth" -user "${USER:-nodebox}"
+  "$APP_DIR/nodebox" setup -root "$ROOT" -auth "$CONF_DIR/auth" -user "${USER:-nodebox}" <"$TTY"
 else
   say "keeping the existing login at $CONF_DIR/auth"
 fi
