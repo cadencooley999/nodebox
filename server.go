@@ -170,6 +170,11 @@ func (a *arkApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = a.download(w, r.URL.Query().Get("path"))
 	case r.Method == http.MethodGet && r.URL.Path == "/api/shares":
 		err = a.listShares(w)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/share/funnel":
+		st := funnelState(sharePort())
+		st.Required = a.shareBase != ""
+		writeJSON(w, 200, st)
+		return
 	case r.Method == http.MethodPost && r.URL.Path == "/api/save":
 		err = a.save(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/upload":

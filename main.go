@@ -11,11 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
-const version = "nodebox/2.2"
+const version = "nodebox/2.3"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -261,10 +262,18 @@ func runStatus() {
 	}
 }
 
+// One scanner for the whole process. A fresh bufio.Scanner per call swallows
+// every line already buffered, so two prompts reading from a pipe would see the
+// first line twice and run out of input.
+var (
+	stdinOnce sync.Once
+	stdinScan *bufio.Scanner
+)
+
 func readLine() string {
-	sc := bufio.NewScanner(os.Stdin)
-	if sc.Scan() {
-		return strings.TrimSpace(sc.Text())
+	stdinOnce.Do(func() { stdinScan = bufio.NewScanner(os.Stdin) })
+	if stdinScan.Scan() {
+		return strings.TrimSpace(stdinScan.Text())
 	}
 	return ""
 }

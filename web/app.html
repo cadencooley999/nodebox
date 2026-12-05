@@ -12,6 +12,7 @@
  button, input[type=submit] { background:#222; color:#ddd; border:1px solid #444;
         padding:4px 10px; border-radius:4px; cursor:pointer; font:inherit; }
  button:hover { background:#2c2c2c; }
+ button:disabled, button:disabled:hover { opacity:.4; cursor:not-allowed; background:#1a1a1a; }
  #crumbs { color:#8fd; }
  #main { padding:14px; flex:1 1 auto; min-height:0; overflow:auto; }
  table { border-collapse:collapse; width:100%; }
@@ -217,11 +218,81 @@ function share(q, isDir) {
            <label>link lifetime, minutes <input id="s-min" type="number" min="1" max="1440" value="60"></label>
            <label>views allowed <input id="s-views" type="number" min="1" max="100" value="3"></label>
            <label>passcode <input id="s-code" type="text" autocomplete="off" placeholder="4+ characters"></label>
-           <div><button onclick="makeshare('${esc(q)}',${isDir ? 'true' : 'false'})">create link</button></div>
+           <div id="s-tunnel" class="muted">checking the tunnel…</div>
+           <div><button id="s-go" disabled onclick="makeshare('${esc(q)}',${isDir ? 'true' : 'false'})">create link</button></div>
            <div id="s-out"></div>
          </div>
        </div>
      </div>`;
+  checkFunnel();
+}
+
+// A link is only worth creating if something outside this Mac can reach it.
+// The share service binds to 127.0.0.1, so the Tailscale funnel is what makes
+// the link work; without it the URL is dead the moment you paste it anywhere.
+async function checkFunnel() {
+  const box = $('#s-tunnel'), btn = $('#s-go');
+  if (!box || !btn) return;
+  btn.disabled = true;
+  box.className = 'muted';
+  box.textContent = 'checking the tunnel…';
+  let d;
+  try {
+    d = await api('/api/share/funnel');
+  } catch (e) {
+    box.className = 'warn';
+    box.innerHTML = `could not check the tunnel (${esc(e.message || String(e))}). ` +
+      `<a href="#" onclick="checkFunnel();return false">try again</a>`;
+    return;
+  }
+  if (d.state === 'on') {
+    btn.disabled = false;
+    box.className = 'ok';
+    box.textContent = d.headline || 'the tunnel is on.';
+    return;
+  }
+  if (!d.required) {
+    // No public address was ever configured, so the link is a relative path
+    // rather than a dead URL. Nothing to gate; just say so.
+    btn.disabled = false;
+    box.className = 'muted';
+    box.textContent = 'no public address is set up, so the "link" will be a path, ' +
+      'not something you can send to someone.';
+    return;
+  }
+  box.className = 'warn';
+  box.innerHTML =
+    `<b>${esc(d.headline)}</b><br>${esc(d.hint)}` +
+    `<p class="linkline" id="s-cmd">${esc(d.command)}</p>` +
+    `<button onclick="copycmd()">copy</button> ` +
+    `<a href="#" onclick="checkFunnel();return false">check again</a>` +
+    (d.detail ? `<div class="muted" style="margin-top:6px">${esc(d.detail)}</div>` : '') +
+    `<div class="muted" style="margin-top:6px">` +
+      `<a href="#" onclick="funnelAnyway();return false">create the link anyway</a>` +
+      ` — only if you already reach this Mac through some other tunnel.</div>`;
+}
+
+function copycmd() {
+  const el = $('#s-cmd');
+  if (!el) return;
+  const text = el.textContent;
+  const done = () => { el.textContent = 'copied — now run it in Terminal'; setTimeout(() => { el.textContent = text; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => selectcmd(el, done));
+  } else {
+    selectcmd(el, done);
+  }
+}
+
+function selectcmd(el, done) {
+  const r = document.createRange(); r.selectNodeContents(el);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  try { document.execCommand('copy'); done(); } catch (e) { say('select the line and press ⌘C', 'warn'); }
+}
+
+function funnelAnyway() {
+  const btn = $('#s-go');
+  if (btn) { btn.disabled = false; btn.title = 'creating a link without a tunnel'; }
 }
 
 async function makeshare(q, isDir) {
