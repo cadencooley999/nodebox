@@ -10,16 +10,19 @@
 set -eu
 [ "${NODEBOX_DEBUG:-}" = 1 ] && set -x
 
-# When piped, stdin is the script itself. Prompt through /dev/tty explicitly so
-# the shell keeps reading the script from stdin.
-TTY=/dev/tty
-if ! (:) <"$TTY" 2>/dev/null; then TTY=/dev/stdin; fi
-ask() { printf '%s' "$1"; IFS= read -r "$2" <"$TTY"; }
+# When piped, stdin is the script itself, so prompts go through a dedicated
+# descriptor: fd 3 is the terminal if there is one, else a copy of stdin.
+if (:) <"/dev/tty" 2>/dev/null; then
+  exec 3<"/dev/tty"
+else
+  exec 3<&0
+fi
+ask() { printf '%s' "$1"; IFS= read -r "$2" <&3; }
 ask_secret() {
   printf '%s' "$1"
-  stty -echo <"$TTY" 2>/dev/null || true
-  IFS= read -r "$2" <"$TTY"
-  stty echo <"$TTY" 2>/dev/null || true
+  stty -echo <&3 2>/dev/null || true
+  IFS= read -r "$2" <&3
+  stty echo <&3 2>/dev/null || true
   printf '\n'
 }
 
@@ -79,7 +82,7 @@ if [ "$OS" = "Darwin" ]; then
          "$VAULT" >/dev/null 2>&1; then
       rm -rf "$VAULT"
       hdiutil create -size "$SIZE" -fs APFS -type SPARSEBUNDLE -encryption AES-256 \
-        -volname NodeBox "$VAULT" <"$TTY"
+        -volname NodeBox "$VAULT" <&3
     fi
     VAULT_PW="$pw1"
     unset pw1 pw2
@@ -91,7 +94,7 @@ if [ "$OS" = "Darwin" ]; then
       printf '%s\n' "$VAULT_PW" |
         hdiutil attach -stdinpass -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null
     else
-      hdiutil attach -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null <"$TTY"
+      hdiutil attach -nobrowse -mountpoint "$MOUNT" "$VAULT" >/dev/null <&3
     fi
   fi
   ROOT="$MOUNT"
@@ -150,7 +153,7 @@ fi
 # ------------------------------------------------------------------ the login
 if [ ! -f "$CONF_DIR/auth" ]; then
   say "setting up the login"
-  "$APP_DIR/nodebox" setup -root "$ROOT" -auth "$CONF_DIR/auth" -user "${USER:-nodebox}" <"$TTY"
+  "$APP_DIR/nodebox" setup -root "$ROOT" -auth "$CONF_DIR/auth" -user "${USER:-nodebox}" <&3
 else
   say "keeping the existing login at $CONF_DIR/auth"
 fi
