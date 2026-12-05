@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "nodebox/2.1"
+const version = "nodebox/2.2"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -41,6 +41,8 @@ func main() {
 		runSetup(os.Args[2:])
 	case "status":
 		runStatus()
+	case "uninstall":
+		runUninstall(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	case "help", "-h", "--help":
@@ -73,6 +75,7 @@ func runWelcome() {
 	fmt.Println()
 	fmt.Println("  Already installed and just checking?  nodebox status")
 	fmt.Println("  Starting it by hand?                  nodebox serve")
+	fmt.Println("  Taking it all out again?              nodebox uninstall")
 	fmt.Println("  Want the full list?                   nodebox help")
 }
 
@@ -86,6 +89,7 @@ func usage() {
                                               NODEBOX_SHARE_BIND, NODEBOX_SHARE_PORT)
   nodebox setup [flags]  create the vault folder and the login
   nodebox status         print what this install is configured to do
+  nodebox uninstall      remove nodebox (asks first; --yes to act)
   nodebox version        print the version
 
 setup flags:
